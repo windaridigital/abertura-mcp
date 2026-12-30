@@ -23,6 +23,29 @@
       ]
     },
     {
+      "id": "folio",
+      "name": "Files (Folio)",
+      "description": "Navigate folders, list items, and create/rename files & folders via Folio (Tier-2 fallback when native Tier-1 Folio is not active)",
+      "version": "0.1.0",
+      "tier": 2,
+      "mode": "executable",
+      "traits": [
+        "org.abertura.trait.context.v1",
+        "org.abertura.trait.navigator.v1"
+      ],
+      "capabilities": [
+        "dbus",
+        "fs",
+        "exec"
+      ],
+      "sha256": "23849d54d32bf7332b8fd7270783c957be796f836bb179b40dfa685355bef985",
+      "files": [
+        "README.md",
+        "adapter.py",
+        "manifest.json"
+      ]
+    },
+    {
       "id": "hyprland",
       "name": "Hyprland Compositor",
       "description": "Window, workspace, and live focus awareness via Hyprland native IPC socket (zero screenshots)",

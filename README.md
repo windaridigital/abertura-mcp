@@ -77,7 +77,7 @@ abertura-mcp/
 ├── spec/          # Normative v0.1 specification, JSON schemas, and Standard Traits
 ├── broker/        # Rust Cargo workspace: abertura-core, aberturad (MCP daemon), abertura (CLI)
 ├── sdks/          # Tiny drop-in SDKs: cpp-qt (libabertura-qt), python (abertura_sdk.py)
-├── adapters/      # Community adapter registry (hyprland, mpris2, launcher, atspi2, kitty)
+├── adapters/      # Community adapter registry (folio, hyprland, mpris2, launcher, atspi2, kitty)
 ├── examples/      # Reference native apps (qt-notepad)
 └── registry/      # Auto-generated adapter index for `abertura install`
 ```
