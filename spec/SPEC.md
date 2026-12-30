@@ -54,6 +54,9 @@ A running desktop application advertises an instance by:
 ### Liveness & Crash Cleanup
 Before trusting any descriptor in `$XDG_RUNTIME_DIR/abertura/instances/`, the broker checks whether the `.lock` file is actively locked (or whether the socket accepts connections and the PID exists). Stale descriptors from crashed apps are ignored and pruned.
 
+### Automatic Tier-1 Cold-Start
+When an agent calls `desktop_list_tools` or `desktop_call` for an `app_id` that has no live instance and no matching Tier-2 adapter, the broker MAY (when `auto_launch = true` in `policy.toml`, the default) invoke the `launcher` adapter's `launch_app` tool and poll `$XDG_RUNTIME_DIR/abertura/instances/` for up to 4 seconds until the app's Tier-1 socket registers, then execute the tool in the same request.
+
 ---
 
 ## 4. Tier 2/3: Adapter Manifest Protocol

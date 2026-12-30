@@ -481,12 +481,19 @@ impl BrokerEngine {
             self.list_instance_tools(&inst).await?
         } else {
             let adapters = self.adapters();
-            let adapter = find_matching_adapter(&adapters, app_id)
-                .ok_or_else(|| anyhow!("no live instance or adapter found for '{}'", app_id))?;
-            if !adapter.is_available() {
-                bail!("adapter '{}' is installed but unavailable in this environment", adapter.manifest.id);
+            if let Some(adapter) = find_matching_adapter(&adapters, app_id) {
+                if !adapter.is_available() {
+                    bail!(
+                        "adapter '{}' is installed but unavailable in this environment",
+                        adapter.manifest.id
+                    );
+                }
+                self.list_adapter_tools(adapter).await?
+            } else if let Some(inst) = self.try_cold_start(&adapters, app_id).await? {
+                self.list_instance_tools(&inst).await?
+            } else {
+                bail!("no live instance or adapter found for '{}'", app_id);
             }
-            self.list_adapter_tools(adapter).await?
         };
 
         if let Some(q) = query.filter(|s| !s.trim().is_empty()) {
@@ -599,6 +606,47 @@ impl BrokerEngine {
         instances
             .into_iter()
             .find(|i| i.app_id.to_ascii_lowercase() == needle)
+    }
+
+    /// Cold-starts an installed desktop app via the `launcher` adapter and waits up to 4s
+    /// for its Tier-1 Abertura Unix socket to register.
+    async fn try_cold_start(
+        &self,
+        adapters: &[LoadedAdapter],
+        app_id: &str,
+    ) -> Result<Option<InstanceDescriptor>> {
+        if !self.config.policy.auto_launch
+            || self.config.policy.is_app_denied(app_id)
+            || app_id.eq_ignore_ascii_case("launcher")
+        {
+            return Ok(None);
+        }
+
+        let Some(launcher) = adapters
+            .iter()
+            .find(|a| a.manifest.id == "launcher" && a.is_available())
+        else {
+            return Ok(None);
+        };
+
+        let mut args = Map::new();
+        args.insert("app_id".to_string(), Value::String(app_id.to_string()));
+        if self.invoke_adapter_tool(launcher, "launch_app", args).await.is_err() {
+            return Ok(None);
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline {
+            if let Some(inst) = self.find_instance(app_id, None) {
+                return Ok(Some(inst));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+
+        bail!(
+            "launched '{}', but it did not register a Tier-1 Abertura instance within 4s",
+            app_id
+        );
     }
 
     async fn list_instance_tools(&self, inst: &InstanceDescriptor) -> Result<Vec<ToolDefinition>> {

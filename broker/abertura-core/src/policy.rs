@@ -28,6 +28,8 @@ pub struct PolicyConfig {
     pub default_mutating: PolicyDecision,
     #[serde(default = "default_deny")]
     pub default_destructive: PolicyDecision,
+    #[serde(default = "default_true")]
+    pub auto_launch: bool,
     #[serde(default = "default_denylist")]
     pub denylist_apps: Vec<String>,
     #[serde(default)]
@@ -40,6 +42,10 @@ fn default_allow() -> PolicyDecision {
 
 fn default_deny() -> PolicyDecision {
     PolicyDecision::Deny
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_denylist() -> Vec<String> {
@@ -60,6 +66,7 @@ impl Default for PolicyConfig {
             default_read_only: default_allow(),
             default_mutating: default_allow(),
             default_destructive: default_deny(),
+            auto_launch: true,
             denylist_apps: default_denylist(),
             apps: HashMap::new(),
         }

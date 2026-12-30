@@ -213,3 +213,110 @@ fn policy_denylists_password_managers_by_default() {
     assert_eq!(policy.evaluate("keepassxc", None), PolicyDecision::Deny);
     assert_eq!(policy.evaluate("folio", None), PolicyDecision::Allow);
 }
+
+#[tokio::test]
+async fn tier1_cold_start_launches_closed_app_in_one_call() {
+    let tmp = TempDir::new().unwrap();
+    let instances_dir = tmp.path().join("instances");
+    let adapters_dir = tmp.path().join("adapters");
+    let launcher_dir = adapters_dir.join("launcher");
+    fs::create_dir_all(&instances_dir).unwrap();
+    fs::create_dir_all(&launcher_dir).unwrap();
+    fs::set_permissions(&launcher_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Helper script simulating a Tier-1 app that registers 150ms after launch
+    let app_script = tmp.path().join("mock_cold_app.py");
+    let script_body = format!(
+        r#"#!/usr/bin/env python3
+import json, os, socket, time
+inst_dir = {inst_dir:?}
+pid = os.getpid()
+sock_path = os.path.join(inst_dir, f"coldapp.{{pid}}.sock")
+desc_path = os.path.join(inst_dir, f"coldapp.{{pid}}.json")
+time.sleep(0.15)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(4)
+with open(desc_path, "w") as f:
+    json.dump({{
+        "spec_version": "0.1",
+        "app_id": "coldapp",
+        "name": "Cold App",
+        "pid": pid,
+        "socket": sock_path,
+        "traits": []
+    }}, f)
+for _ in range(2):
+    conn, _ = srv.accept()
+    data = conn.recv(4096).decode().strip()
+    req = json.loads(data)
+    if req["method"] == "tools/list":
+        resp = {{"jsonrpc":"2.0","id":req["id"],"result":{{"tools":[{{"name":"ping","description":"Ping","inputSchema":{{"type":"object","properties":{{}}}},"annotations":{{"readOnlyHint":True,"destructiveHint":False}}}}]}}}}
+    else:
+        resp = {{"jsonrpc":"2.0","id":req["id"],"result":{{"content":[{{"type":"text","text":'{{"pong":true}}'}}],"structuredContent":{{"pong":True}},"isError":False}}}}
+    conn.sendall((json.dumps(resp) + "\n").encode())
+    conn.close()
+srv.close()
+"#,
+        inst_dir = instances_dir.to_string_lossy()
+    );
+    fs::write(&app_script, script_body).unwrap();
+    fs::set_permissions(&app_script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Fake declarative launcher that spawns mock_cold_app.py in background
+    let spawn_helper = launcher_dir.join("launch.py");
+    let spawn_body = format!(
+        r#"#!/usr/bin/env python3
+import subprocess, sys
+if len(sys.argv) < 2 or sys.argv[1] != "coldapp":
+    sys.exit(1)
+subprocess.Popen(["python3", {app_script:?}], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+print('{{"ok": true}}')
+"#,
+        app_script = app_script.to_string_lossy()
+    );
+    fs::write(&spawn_helper, spawn_body).unwrap();
+    fs::set_permissions(&spawn_helper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let manifest = json!({
+        "spec_version": "0.1",
+        "id": "launcher",
+        "name": "Test Launcher",
+        "version": "0.1.0",
+        "tier": 2,
+        "mode": "declarative",
+        "traits": [],
+        "capabilities": ["exec"],
+        "tools": [{
+            "name": "launch_app",
+            "description": "Launch app",
+            "annotations": { "readOnlyHint": false, "destructiveHint": false },
+            "inputSchema": {
+                "type": "object",
+                "required": ["app_id"],
+                "properties": { "app_id": { "type": "string" } }
+            },
+            "exec": {
+                "argv": [spawn_helper.to_string_lossy(), "{app_id}"],
+                "output": "json",
+                "timeout_ms": 2000
+            }
+        }]
+    });
+    let manifest_path = launcher_dir.join("manifest.json");
+    fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    fs::set_permissions(&manifest_path, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let engine = BrokerEngine::new(BrokerConfig {
+        instances_dir,
+        adapter_dirs: vec![adapters_dir],
+        policy: PolicyConfig::default(),
+    });
+
+    // App is NOT running yet — single call_tool must auto-launch, wait, and execute!
+    let res = engine
+        .call_tool("coldapp", "ping", Map::new(), None)
+        .await
+        .unwrap();
+    assert_eq!(res, json!({"pong": true}));
+}
