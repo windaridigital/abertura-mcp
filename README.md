@@ -1,6 +1,6 @@
 # Abertura
 
-**An open standard for screenshot-free Linux desktop-to-agent communication.**
+**An open standard and MCP broker letting Linux desktop apps speak directly to AI agents — zero screenshots, zero video streaming.**
 
 *Abertura* (Portuguese/Spanish for *opening / aperture / doorway*) gives Linux desktop applications a clean, structured, permissioned opening to talk directly to AI agents and computer-use tools via the **Model Context Protocol (MCP)**—**no screenshots, no video streaming, no pixel-coordinate guessing**.
 
@@ -25,32 +25,35 @@ Abertura solves this with **one lightweight broker daemon** (`aberturad`) and **
 ## Quick Start
 
 ```bash
-# Build the broker daemon and CLI
-cargo build --release --workspace
-
-# Inspect live apps and adapters from your terminal
-ABERTURA_ADAPTERS_PATH=$PWD/adapters ./target/release/abertura ls
-
-# Read live semantic context of the focused app (zero screenshots)
-ABERTURA_ADAPTERS_PATH=$PWD/adapters ./target/release/abertura context
-
-# Validate all community adapters against the spec & trait schemas
-./target/release/abertura verify adapters/*
+git clone https://github.com/windaridigital/abertura-mcp.git
+cd abertura-mcp
+./install.sh
 ```
 
-### Connecting an AI Client (Claude Code, Antigravity, Cursor, OpenSky, etc.)
+Then inspect your live desktop (zero screenshots):
 
-Configure **one** local `stdio` MCP server:
+```bash
+# List live Abertura apps, focused window, and installed adapters
+abertura ls
+
+# Read live semantic context of the focused app
+abertura context
+
+# Print the 5-line MCP config for your AI agent
+abertura connect
+abertura connect claude-code
+```
+
+### Connecting Any AI Agent (Done Once)
+
+You never connect an AI agent to individual desktop apps—connect your agent to `aberturad` **once**, and every Tier-1 native app and installed adapter appears automatically:
 
 ```json
 {
   "mcpServers": {
     "abertura": {
-      "command": "/path/to/aberturad",
-      "args": ["--stdio"],
-      "env": {
-        "ABERTURA_ADAPTERS_PATH": "/path/to/abertura/adapters"
-      }
+      "command": "aberturad",
+      "args": ["--stdio"]
     }
   }
 }
@@ -59,7 +62,7 @@ Configure **one** local `stdio` MCP server:
 ## Repository Structure
 
 ```text
-abertura/
+abertura-mcp/
 ├── spec/          # Normative v0.1 specification, JSON schemas, and Standard Traits
 ├── broker/        # Rust Cargo workspace: abertura-core, aberturad (MCP daemon), abertura (CLI)
 ├── sdks/          # Tiny drop-in SDKs: cpp-qt (libabertura-qt), python (abertura_sdk.py)

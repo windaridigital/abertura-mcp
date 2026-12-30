@@ -31,6 +31,17 @@ enum InitMode {
     Shell,
 }
 
+#[derive(ValueEnum, Clone, Debug)]
+enum ConnectTarget {
+    Generic,
+    ClaudeCode,
+    ClaudeDesktop,
+    Cursor,
+    Antigravity,
+    Zed,
+    Socket,
+}
+
 #[derive(Subcommand, Debug)]
 enum Commands {
     /// List live native apps, installed adapters, and currently focused window
@@ -82,6 +93,11 @@ enum Commands {
         id: String,
         #[arg(long, default_value = "adapters")]
         from: PathBuf,
+    },
+    /// Print ready-to-use MCP connection snippets for AI agents (Claude, Antigravity, Cursor, Zed, etc.)
+    Connect {
+        #[arg(value_enum, default_value_t = ConnectTarget::Generic)]
+        client: ConnectTarget,
     },
 }
 
@@ -219,6 +235,9 @@ async fn main() -> Result<()> {
         }
         Commands::Install { id, from } => {
             cmd_install_adapter(&id, &from).await?;
+        }
+        Commands::Connect { client } => {
+            cmd_connect(client)?;
         }
     }
 
@@ -664,6 +683,95 @@ fn copy_dir_secure(src: &Path, dst: &Path) -> Result<()> {
             // Strip group/world write bits while preserving execute bit
             let clean_mode = if (src_mode & 0o100) != 0 { 0o755 } else { 0o644 };
             fs::set_permissions(&d, fs::Permissions::from_mode(clean_mode))?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_aberturad_bin() -> String {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("aberturad");
+            if sibling.is_file() {
+                return sibling.display().to_string();
+            }
+        }
+    }
+    "aberturad".to_string()
+}
+
+fn cmd_connect(client: ConnectTarget) -> Result<()> {
+    let bin = resolve_aberturad_bin();
+    match client {
+        ConnectTarget::ClaudeCode => {
+            println!("# Register Abertura once in Claude Code:");
+            println!("claude mcp add abertura -- {bin} --stdio");
+        }
+        ConnectTarget::ClaudeDesktop => {
+            let cfg = json!({
+                "mcpServers": {
+                    "abertura": {
+                        "command": bin,
+                        "args": ["--stdio"]
+                    }
+                }
+            });
+            println!("# Add to ~/.config/Claude/claude_desktop_config.json:");
+            println!("{}", serde_json::to_string_pretty(&cfg)?);
+        }
+        ConnectTarget::Cursor => {
+            let cfg = json!({
+                "mcpServers": {
+                    "abertura": {
+                        "command": bin,
+                        "args": ["--stdio"]
+                    }
+                }
+            });
+            println!("# Add to ~/.cursor/mcp.json (or .cursor/mcp.json):");
+            println!("{}", serde_json::to_string_pretty(&cfg)?);
+        }
+        ConnectTarget::Antigravity => {
+            let cfg = json!({
+                "mcpServers": {
+                    "abertura": {
+                        "command": bin,
+                        "args": ["--stdio"]
+                    }
+                }
+            });
+            println!("# Add to your Antigravity MCP config:");
+            println!("{}", serde_json::to_string_pretty(&cfg)?);
+        }
+        ConnectTarget::Zed => {
+            let cfg = json!({
+                "context_servers": {
+                    "abertura": {
+                        "command": {
+                            "path": bin,
+                            "args": ["--stdio"]
+                        }
+                    }
+                }
+            });
+            println!("# Add to ~/.config/zed/settings.json:");
+            println!("{}", serde_json::to_string_pretty(&cfg)?);
+        }
+        ConnectTarget::Socket => {
+            println!("# Run Abertura broker on a local Unix Domain Socket for custom agents:");
+            println!("{bin} --socket \"${{XDG_RUNTIME_DIR}}/abertura/broker.sock\"");
+        }
+        ConnectTarget::Generic => {
+            let cfg = json!({
+                "mcpServers": {
+                    "abertura": {
+                        "command": bin,
+                        "args": ["--stdio"]
+                    }
+                }
+            });
+            println!("# Add to any MCP-compatible AI client (or run `abertura connect claude-code|cursor|zed|antigravity|socket`):");
+            println!("{}", serde_json::to_string_pretty(&cfg)?);
         }
     }
     Ok(())
