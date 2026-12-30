@@ -1,0 +1,7 @@
+# Default owners for core specification, broker, and SDKs
+/spec/          @abertura-core
+/broker/        @abertura-core
+/sdks/          @abertura-core
+
+# Community adapters can be maintained independently per folder
+/adapters/      @abertura-adapters

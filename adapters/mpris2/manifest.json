@@ -1,0 +1,23 @@
+{
+  "spec_version": "0.1",
+  "id": "mpris2",
+  "name": "Linux Media Players (MPRIS2)",
+  "description": "Universal media inspection and playback control over session D-Bus MPRIS2 (Spotify, VLC, mpv, browsers)",
+  "version": "0.1.0",
+  "tier": 2,
+  "mode": "executable",
+  "traits": [
+    "org.abertura.trait.context.v1",
+    "org.abertura.trait.media.v1"
+  ],
+  "capabilities": ["dbus"],
+  "match": {
+    "dbus_prefix": "org.mpris.MediaPlayer2."
+  },
+  "exec": {
+    "command": "./adapter.py",
+    "args": [],
+    "idle_timeout_secs": 120,
+    "request_timeout_ms": 3000
+  }
+}

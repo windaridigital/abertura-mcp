@@ -1,0 +1,77 @@
+# Abertura
+
+**An open standard for screenshot-free Linux desktop-to-agent communication.**
+
+*Abertura* (Portuguese/Spanish for *opening / aperture / doorway*) gives Linux desktop applications a clean, structured, permissioned opening to talk directly to AI agents and computer-use tools via the **Model Context Protocol (MCP)**—**no screenshots, no video streaming, no pixel-coordinate guessing**.
+
+## Why Abertura?
+
+Windows has the On-Device Agent Registry, macOS has App Intents, and the web has WebMCP. Linux had no standard way for running desktop apps (like `folio`, `omawrite`, Kitty, Spotify, or LibreOffice) to expose live state and actions to local agents.
+
+Abertura solves this with **one lightweight broker daemon** (`aberturad`) and **three-tier desktop coverage**:
+
+| Tier | How It Works | Coverage |
+| :--- | :--- | :--- |
+| **Tier 1 — Native Apps** | Apps embed a tiny zero-bloat SDK (e.g., `libabertura-qt`) and expose live MCP over a private Unix socket in `$XDG_RUNTIME_DIR/abertura/instances/`. | Native C++/Qt6, GTK, Rust, Python apps (`folio`, `omawrite`, etc.) |
+| **Tier 2 — Community Adapters** | Self-contained folders in `adapters/` wrap existing Linux IPCs (Hyprland IPC, MPRIS2 D-Bus, Kitty/Neovim sockets, `.desktop` files) using either a **zero-code declarative JSON manifest** or an executable in **any language**. | Mainstream Linux apps on day one, without upstream changes |
+| **Tier 3 — AT-SPI2 Fallback** | Queries the OS accessibility tree over D-Bus for any remaining GTK/Qt/Electron app. | Everything else—still **zero screenshots** |
+
+## Built to Scale & Invite Contributions
+
+- **Zero idle RAM at scale:** `aberturad` loads tiny `manifest.json` files on startup, spawns adapters lazily on demand, and hibernates idle adapters automatically.
+- **Anti-bloat MCP surface:** AI agents connect to **one** MCP endpoint (`aberturad`) exposing 5 core meta-tools (`desktop_list_apps`, `desktop_get_context`, `desktop_list_tools`, `desktop_call`, `desktop_mount_app`) instead of dumping 400 tools into the context window.
+- **5-minute contributions:** Add a new app with `abertura init-adapter <app>`, validate it with `abertura verify adapters/<app>`, and open a PR. CI validates schemas, permissions, and trait conformance automatically and updates `registry/index.json`.
+
+## Quick Start
+
+```bash
+# Build the broker daemon and CLI
+cargo build --release --workspace
+
+# Inspect live apps and adapters from your terminal
+ABERTURA_ADAPTERS_PATH=$PWD/adapters ./target/release/abertura ls
+
+# Read live semantic context of the focused app (zero screenshots)
+ABERTURA_ADAPTERS_PATH=$PWD/adapters ./target/release/abertura context
+
+# Validate all community adapters against the spec & trait schemas
+./target/release/abertura verify adapters/*
+```
+
+### Connecting an AI Client (Claude Code, Antigravity, Cursor, OpenSky, etc.)
+
+Configure **one** local `stdio` MCP server:
+
+```json
+{
+  "mcpServers": {
+    "abertura": {
+      "command": "/path/to/aberturad",
+      "args": ["--stdio"],
+      "env": {
+        "ABERTURA_ADAPTERS_PATH": "/path/to/abertura/adapters"
+      }
+    }
+  }
+}
+```
+
+## Repository Structure
+
+```text
+abertura/
+├── spec/          # Normative v0.1 specification, JSON schemas, and Standard Traits
+├── broker/        # Rust Cargo workspace: abertura-core, aberturad (MCP daemon), abertura (CLI)
+├── sdks/          # Tiny drop-in SDKs: cpp-qt (libabertura-qt), python (abertura_sdk.py)
+├── adapters/      # Community adapter registry (hyprland, mpris2, launcher, atspi2, kitty)
+├── examples/      # Reference native apps (qt-notepad)
+└── registry/      # Auto-generated adapter index for `abertura install`
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to add a new desktop app adapter in 5–15 minutes.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,23 @@
+{
+  "spec_version": "0.1",
+  "id": "hyprland",
+  "name": "Hyprland Compositor",
+  "description": "Window, workspace, and live focus awareness via Hyprland native IPC socket (zero screenshots)",
+  "version": "0.1.0",
+  "tier": 2,
+  "mode": "executable",
+  "traits": [
+    "org.abertura.trait.context.v1",
+    "org.abertura.trait.window.v1"
+  ],
+  "capabilities": ["ipc"],
+  "match": {
+    "env_var": "HYPRLAND_INSTANCE_SIGNATURE"
+  },
+  "exec": {
+    "command": "./adapter.py",
+    "args": [],
+    "idle_timeout_secs": 120,
+    "request_timeout_ms": 3000
+  }
+}

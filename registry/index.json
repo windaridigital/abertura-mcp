@@ -1,0 +1,110 @@
+{
+  "spec_version": "0.1",
+  "adapters": [
+    {
+      "id": "atspi2",
+      "name": "AT-SPI2 Accessibility Fallback",
+      "description": "Tier-3 universal zero-screenshot fallback reading OS accessibility trees for GTK, Qt, and Electron apps",
+      "version": "0.1.0",
+      "tier": 3,
+      "mode": "executable",
+      "traits": [
+        "org.abertura.trait.context.v1"
+      ],
+      "capabilities": [
+        "atspi",
+        "dbus"
+      ],
+      "sha256": "bb9bbe4645385743911bcde9019b7196d878ced75f8f0b7913e3573627fd58cc",
+      "files": [
+        "README.md",
+        "adapter.py",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "hyprland",
+      "name": "Hyprland Compositor",
+      "description": "Window, workspace, and live focus awareness via Hyprland native IPC socket (zero screenshots)",
+      "version": "0.1.0",
+      "tier": 2,
+      "mode": "executable",
+      "traits": [
+        "org.abertura.trait.context.v1",
+        "org.abertura.trait.window.v1"
+      ],
+      "capabilities": [
+        "ipc"
+      ],
+      "sha256": "4793d81f3751850246cfb696021bf013541a302c63240b5bec0c36ba7e8637b4",
+      "files": [
+        "README.md",
+        "adapter.py",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "kitty",
+      "name": "Kitty Terminal",
+      "description": "Zero-code declarative Abertura adapter for Kitty remote control (requires allow_remote_control yes)",
+      "version": "0.1.0",
+      "tier": 2,
+      "mode": "declarative",
+      "traits": [
+        "org.abertura.trait.context.v1",
+        "org.abertura.trait.terminal.v1"
+      ],
+      "capabilities": [
+        "exec",
+        "ipc"
+      ],
+      "sha256": "a5a46a8d48f2fddd7ca4c17ab7a208dc3157821bb511307ad3314ad19ea1cc5a",
+      "files": [
+        "README.md",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "launcher",
+      "name": "XDG Application Launcher",
+      "description": "Discover and launch installed Linux desktop apps via standard XDG .desktop entries",
+      "version": "0.1.0",
+      "tier": 2,
+      "mode": "executable",
+      "traits": [
+        "org.abertura.trait.context.v1"
+      ],
+      "capabilities": [
+        "fs",
+        "exec"
+      ],
+      "sha256": "238b5fdd8cc08d42c6d0ddb6109063f90b7f08b8982da5727b6392de783b158d",
+      "files": [
+        "README.md",
+        "adapter.py",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "mpris2",
+      "name": "Linux Media Players (MPRIS2)",
+      "description": "Universal media inspection and playback control over session D-Bus MPRIS2 (Spotify, VLC, mpv, browsers)",
+      "version": "0.1.0",
+      "tier": 2,
+      "mode": "executable",
+      "traits": [
+        "org.abertura.trait.context.v1",
+        "org.abertura.trait.media.v1"
+      ],
+      "capabilities": [
+        "dbus"
+      ],
+      "sha256": "f4843fabe145f4d0533ba9abafdee9052b39bc6a7dd67539d488f736722585a6",
+      "files": [
+        "README.md",
+        "adapter.py",
+        "manifest.json"
+      ]
+    }
+  ]
+}

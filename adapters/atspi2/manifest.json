@@ -1,0 +1,22 @@
+{
+  "spec_version": "0.1",
+  "id": "atspi2",
+  "name": "AT-SPI2 Accessibility Fallback",
+  "description": "Tier-3 universal zero-screenshot fallback reading OS accessibility trees for GTK, Qt, and Electron apps",
+  "version": "0.1.0",
+  "tier": 3,
+  "mode": "executable",
+  "traits": [
+    "org.abertura.trait.context.v1"
+  ],
+  "capabilities": ["atspi", "dbus"],
+  "match": {
+    "always": true
+  },
+  "exec": {
+    "command": "./adapter.py",
+    "args": [],
+    "idle_timeout_secs": 120,
+    "request_timeout_ms": 5000
+  }
+}

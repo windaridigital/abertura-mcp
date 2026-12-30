@@ -1,0 +1,80 @@
+{
+  "spec_version": "0.1",
+  "id": "kitty",
+  "name": "Kitty Terminal",
+  "description": "Zero-code declarative Abertura adapter for Kitty remote control (requires allow_remote_control yes)",
+  "version": "0.1.0",
+  "tier": 2,
+  "mode": "declarative",
+  "traits": [
+    "org.abertura.trait.context.v1",
+    "org.abertura.trait.terminal.v1"
+  ],
+  "capabilities": ["exec", "ipc"],
+  "match": {
+    "app_ids": ["kitty"],
+    "binary_in_path": "kitty"
+  },
+  "context_tool": "list_tabs",
+  "tools": [
+    {
+      "name": "list_tabs",
+      "description": "List Kitty OS windows, tabs, and active command metadata as JSON",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "exec": {
+        "argv": ["kitty", "@", "ls"],
+        "output": "json",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "name": "read_scrollback",
+      "description": "Read plain text contents of the currently focused Kitty window",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "exec": {
+        "argv": ["kitty", "@", "get-text"],
+        "output": "text",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "name": "send_text",
+      "description": "Send text directly to the active Kitty window without simulating global keyboard events",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to send to the terminal"
+          }
+        }
+      },
+      "exec": {
+        "argv": ["kitty", "@", "send-text", "--", "{text}"],
+        "output": "text",
+        "timeout_ms": 2000
+      }
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "trait": "org.abertura.trait.media.v1",
+  "description": "Media playback inspection and transport control.",
+  "required_resources": [],
+  "required_tools": ["get_now_playing", "play", "pause", "toggle"]
+}

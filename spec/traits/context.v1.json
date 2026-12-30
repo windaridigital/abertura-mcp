@@ -1,0 +1,6 @@
+{
+  "trait": "org.abertura.trait.context.v1",
+  "description": "Exposes structured semantic state of the live app or subsystem via the abertura://context resource.",
+  "required_resources": ["abertura://context"],
+  "required_tools": []
+}

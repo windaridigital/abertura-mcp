@@ -1,0 +1,6 @@
+{
+  "trait": "org.abertura.trait.document.v1",
+  "description": "Document reading and editing operations (writers, text editors, note apps).",
+  "required_resources": [],
+  "required_tools": ["get_content", "insert_text"]
+}

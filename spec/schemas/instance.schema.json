@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abertura.dev/schemas/instance.v0.1.json",
+  "title": "Abertura Live Instance Descriptor",
+  "type": "object",
+  "required": ["spec_version", "app_id", "name", "pid", "socket"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "app_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]+$",
+      "description": "Application identifier matching StartupWMClass or .desktop basename"
+    },
+    "desktop_file": {
+      "type": "string",
+      "description": "Optional .desktop filename (e.g., folio.desktop)"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "socket": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path to the instance Unix Domain Socket"
+    },
+    "lock_file": {
+      "type": "string",
+      "description": "Optional path to flock liveness lock file"
+    },
+    "traits": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^org\\.abertura\\.trait\\.[a-z0-9-]+\\.v[0-9]+$"
+      },
+      "default": []
+    },
+    "window_ids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "started_at": {
+      "type": "string"
+    }
+  }
+}

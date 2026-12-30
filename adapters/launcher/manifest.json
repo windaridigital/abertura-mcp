@@ -1,0 +1,22 @@
+{
+  "spec_version": "0.1",
+  "id": "launcher",
+  "name": "XDG Application Launcher",
+  "description": "Discover and launch installed Linux desktop apps via standard XDG .desktop entries",
+  "version": "0.1.0",
+  "tier": 2,
+  "mode": "executable",
+  "traits": [
+    "org.abertura.trait.context.v1"
+  ],
+  "capabilities": ["fs", "exec"],
+  "match": {
+    "always": true
+  },
+  "exec": {
+    "command": "./adapter.py",
+    "args": [],
+    "idle_timeout_secs": 120,
+    "request_timeout_ms": 3000
+  }
+}

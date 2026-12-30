@@ -1,0 +1,8 @@
+/target/
+/sdks/cpp-qt/build/
+/examples/qt-notepad/build/
+**/build/
+**/__pycache__/
+*.pyc
+.DS_Store
+.tokensave/

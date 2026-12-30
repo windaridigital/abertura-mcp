@@ -1,0 +1,6 @@
+{
+  "trait": "org.abertura.trait.navigator.v1",
+  "description": "Hierarchical location navigation and item selection (file managers, browsers).",
+  "required_resources": [],
+  "required_tools": ["get_location", "navigate", "list_items", "get_selection"]
+}
