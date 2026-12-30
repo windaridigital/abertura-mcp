@@ -22,7 +22,18 @@ Abertura solves this with **one lightweight broker daemon** (`aberturad`) and **
 - **Anti-bloat MCP surface:** AI agents connect to **one** MCP endpoint (`aberturad`) exposing 5 core meta-tools (`desktop_list_apps`, `desktop_get_context`, `desktop_list_tools`, `desktop_call`, `desktop_mount_app`) instead of dumping 400 tools into the context window.
 - **5-minute contributions:** Add a new app with `abertura init-adapter <app>`, validate it with `abertura verify adapters/<app>`, and open a PR. CI validates schemas, permissions, and trait conformance automatically and updates `registry/index.json`.
 
-## Quick Start
+## The Easiest Way: Just Ask Your AI Agent
+
+You don't need to configure JSON files or write glue code by hand—just paste one of these plain-English sentences into **Google Antigravity**, **Claude Code**, **Codex**, or **Cursor** (they automatically read [AGENTS.md](AGENTS.md)):
+
+- **Connect your AI harness (Antigravity / Claude Code / Codex):**
+  > *"Install `https://github.com/windaridigital/abertura-mcp` and connect it to my AI agent so you can see and control my Linux desktop apps without screenshots."*
+- **Wire Abertura into your own AI assistant (like Russell or a voice agent):**
+  > *"Connect this assistant to `https://github.com/windaridigital/abertura-mcp` so it can see and control my open Linux desktop apps without taking screenshots."*
+- **Add native Abertura support to a Linux desktop app:**
+  > *"Add support for `https://github.com/windaridigital/abertura-mcp` to this app so AI agents can read and control it without screenshots."*
+
+## Manual Quick Start
 
 ```bash
 git clone https://github.com/windaridigital/abertura-mcp.git
