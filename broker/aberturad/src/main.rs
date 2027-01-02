@@ -6,10 +6,12 @@ use abertura_core::mcp::{
 use anyhow::Result;
 use clap::Parser;
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc;
 
 #[derive(Parser, Debug)]
 #[command(name = "aberturad", version, about = "Abertura Desktop MCP Broker Daemon")]
@@ -137,6 +139,7 @@ fn core_resources() -> Vec<ResourceDefinition> {
 struct HandleOutcome {
     response: Option<JsonRpcResponse>,
     emit_tools_changed: bool,
+    subscribe_context: Option<bool>,
 }
 
 async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOutcome {
@@ -145,6 +148,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
         return HandleOutcome {
             response: None,
             emit_tools_changed: false,
+            subscribe_context: None,
         };
     };
 
@@ -156,7 +160,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {
                     "tools": { "listChanged": true },
-                    "resources": {}
+                    "resources": { "subscribe": true }
                 },
                 "serverInfo": {
                     "name": "aberturad",
@@ -166,6 +170,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
             HandleOutcome {
                 response: Some(JsonRpcResponse::ok(id, result)),
                 emit_tools_changed: false,
+                subscribe_context: None,
             }
         }
         "server/discover" => {
@@ -174,7 +179,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
                 "supportedVersions": SUPPORTED_VERSIONS,
                 "capabilities": {
                     "tools": { "listChanged": true },
-                    "resources": {}
+                    "resources": { "subscribe": true }
                 },
                 "_meta": {
                     "io.modelcontextprotocol/serverInfo": {
@@ -186,11 +191,13 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
             HandleOutcome {
                 response: Some(JsonRpcResponse::ok(id, result)),
                 emit_tools_changed: false,
+                subscribe_context: None,
             }
         }
         "ping" => HandleOutcome {
             response: Some(JsonRpcResponse::ok(id, json!({}))),
             emit_tools_changed: false,
+            subscribe_context: None,
         },
         "tools/list" => {
             let mut tools = core_tools();
@@ -209,6 +216,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
             HandleOutcome {
                 response: Some(JsonRpcResponse::ok(id, json!({ "tools": tools }))),
                 emit_tools_changed: false,
+                subscribe_context: None,
             }
         }
         "resources/list" => HandleOutcome {
@@ -217,7 +225,40 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
                 json!({ "resources": core_resources() }),
             )),
             emit_tools_changed: false,
+            subscribe_context: None,
         },
+        "resources/subscribe" => {
+            let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            if uri == "abertura://context" {
+                HandleOutcome {
+                    response: Some(JsonRpcResponse::ok(id, json!({}))),
+                    emit_tools_changed: false,
+                    subscribe_context: Some(true),
+                }
+            } else {
+                HandleOutcome {
+                    response: Some(JsonRpcResponse::err(
+                        id,
+                        -32602,
+                        format!("unknown subscribable resource uri '{uri}'"),
+                    )),
+                    emit_tools_changed: false,
+                    subscribe_context: None,
+                }
+            }
+        }
+        "resources/unsubscribe" => {
+            let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            HandleOutcome {
+                response: Some(JsonRpcResponse::ok(id, json!({}))),
+                emit_tools_changed: false,
+                subscribe_context: if uri == "abertura://context" {
+                    Some(false)
+                } else {
+                    None
+                },
+            }
+        }
         "resources/read" => {
             let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
             let content = match uri {
@@ -227,7 +268,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
             };
             match content {
                 Ok(val) => {
-                    let text = serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
+                    let text = serde_json::to_string(&val).unwrap_or_else(|_| val.to_string());
                     HandleOutcome {
                         response: Some(JsonRpcResponse::ok(
                             id,
@@ -240,11 +281,13 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
                             }),
                         )),
                         emit_tools_changed: false,
+                        subscribe_context: None,
                     }
                 }
                 Err(err) => HandleOutcome {
                     response: Some(JsonRpcResponse::err(id, -32602, err.to_string())),
                     emit_tools_changed: false,
+                    subscribe_context: None,
                 },
             }
         }
@@ -333,6 +376,7 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
             HandleOutcome {
                 response: Some(resp),
                 emit_tools_changed: emit_changed,
+                subscribe_context: None,
             }
         }
         other => HandleOutcome {
@@ -342,15 +386,92 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
                 format!("method not found: {other}"),
             )),
             emit_tools_changed: false,
+            subscribe_context: None,
         },
     }
+}
+
+fn spawn_context_forwarder(
+    engine: BrokerEngine,
+    tx: mpsc::UnboundedSender<String>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut active: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            if tx.is_closed() {
+                break;
+            }
+            active.retain(|_, handle| !handle.is_finished());
+            for inst in engine.live_instances() {
+                let key = inst.instance_id();
+                if active.contains_key(&key) {
+                    continue;
+                }
+                let sock_path = PathBuf::from(&inst.socket);
+                let out_tx = tx.clone();
+                let handle = tokio::spawn(async move {
+                    let Ok(stream) = UnixStream::connect(&sock_path).await else {
+                        return;
+                    };
+                    let (r, mut w) = stream.into_split();
+                    let sub = JsonRpcRequest::new(
+                        1,
+                        "resources/subscribe",
+                        Some(json!({ "uri": "abertura://context" })),
+                    );
+                    let Ok(mut payload) = serde_json::to_string(&sub) else {
+                        return;
+                    };
+                    payload.push('\n');
+                    if w.write_all(payload.as_bytes()).await.is_err() || w.flush().await.is_err() {
+                        return;
+                    }
+                    let mut lines = BufReader::new(r).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let trimmed = line.trim();
+                        if trimmed.is_empty() {
+                            continue;
+                        }
+                        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                            if val.get("method").and_then(|v| v.as_str())
+                                == Some("notifications/resources/updated")
+                            {
+                                if out_tx.send(trimmed.to_string()).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+                active.insert(key, handle);
+            }
+        }
+        for (_, h) in active {
+            h.abort();
+        }
+    })
 }
 
 async fn serve_stream<R, W>(engine: BrokerEngine, reader: R, mut writer: W) -> Result<()>
 where
     R: io::AsyncRead + Unpin,
-    W: io::AsyncWrite + Unpin,
+    W: io::AsyncWrite + Unpin + Send + 'static,
 {
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let writer_task = tokio::spawn(async move {
+        while let Some(mut line) = rx.recv().await {
+            line.push('\n');
+            if writer.write_all(line.as_bytes()).await.is_err()
+                || writer.flush().await.is_err()
+            {
+                break;
+            }
+        }
+    });
+
+    let mut sub_task: Option<tokio::task::JoinHandle<()>> = None;
     let mut lines = BufReader::new(reader).lines();
     while let Some(line) = lines.next_line().await? {
         let trimmed = line.trim();
@@ -361,29 +482,35 @@ where
             Ok(r) => r,
             Err(err) => {
                 let resp = JsonRpcResponse::err(Value::Null, -32700, format!("parse error: {err}"));
-                let mut out = serde_json::to_string(&resp)?;
-                out.push('\n');
-                writer.write_all(out.as_bytes()).await?;
-                writer.flush().await?;
+                let _ = tx.send(serde_json::to_string(&resp)?);
                 continue;
             }
         };
 
         let outcome = handle_request(&engine, req).await;
         if let Some(resp) = outcome.response {
-            let mut out = serde_json::to_string(&resp)?;
-            out.push('\n');
-            writer.write_all(out.as_bytes()).await?;
-            writer.flush().await?;
+            let _ = tx.send(serde_json::to_string(&resp)?);
         }
         if outcome.emit_tools_changed {
             let notif = JsonRpcRequest::notification("notifications/tools/list_changed", None);
-            let mut out = serde_json::to_string(&notif)?;
-            out.push('\n');
-            writer.write_all(out.as_bytes()).await?;
-            writer.flush().await?;
+            let _ = tx.send(serde_json::to_string(&notif)?);
+        }
+        if let Some(want_sub) = outcome.subscribe_context {
+            if want_sub {
+                if sub_task.is_none() {
+                    sub_task = Some(spawn_context_forwarder(engine.clone(), tx.clone()));
+                }
+            } else if let Some(h) = sub_task.take() {
+                h.abort();
+            }
         }
     }
+
+    if let Some(h) = sub_task.take() {
+        h.abort();
+    }
+    drop(tx);
+    let _ = writer_task.await;
     Ok(())
 }
 

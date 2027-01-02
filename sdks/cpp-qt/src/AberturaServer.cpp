@@ -26,6 +26,12 @@ AberturaServer::AberturaServer(QString appId, QString displayName, QObject *pare
       m_appId(std::move(appId)),
       m_displayName(std::move(displayName)) {
     connect(&m_server, &QLocalServer::newConnection, this, &AberturaServer::onNewConnection);
+    m_debounceTimer.setSingleShot(true);
+    m_debounceTimer.setInterval(30);
+    connect(&m_debounceTimer, &QTimer::timeout, this, [this]() {
+        const QString reason = std::exchange(m_pendingReason, {});
+        notifyContextChanged(reason);
+    });
 }
 
 AberturaServer::~AberturaServer() {
@@ -66,6 +72,50 @@ void AberturaServer::registerTool(
         annotations,
         std::move(callback),
     });
+}
+
+void AberturaServer::notifyResourceUpdated(const QString &uri, const QJsonObject &meta) {
+    if (!m_running || m_subscriptions.isEmpty()) {
+        return;
+    }
+    QJsonObject params{
+        {QStringLiteral("uri"), uri},
+        {QStringLiteral("app_id"), m_appId},
+    };
+    if (!meta.isEmpty()) {
+        params[QStringLiteral("meta")] = meta;
+    }
+    const QJsonObject notif{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("method"), QStringLiteral("notifications/resources/updated")},
+        {QStringLiteral("params"), params},
+    };
+    const QByteArray payload = QJsonDocument(notif).toJson(QJsonDocument::Compact) + "\n";
+
+    for (auto it = m_subscriptions.begin(); it != m_subscriptions.end(); ++it) {
+        QLocalSocket *sock = it.key();
+        if (sock && sock->state() == QLocalSocket::ConnectedState && it.value().contains(uri)) {
+            sock->write(payload);
+            sock->flush();
+        }
+    }
+}
+
+void AberturaServer::notifyContextChanged(const QString &reason) {
+    QJsonObject meta;
+    if (!reason.isEmpty()) {
+        meta[QStringLiteral("reason")] = reason;
+    }
+    notifyResourceUpdated(QStringLiteral("abertura://context"), meta);
+}
+
+void AberturaServer::scheduleContextChanged(const QString &reason) {
+    if (!reason.isEmpty()) {
+        m_pendingReason = reason;
+    }
+    if (!m_debounceTimer.isActive()) {
+        m_debounceTimer.start();
+    }
 }
 
 QString AberturaServer::resolveInstancesDir() {
@@ -145,6 +195,8 @@ bool AberturaServer::start() {
 
 void AberturaServer::stop() {
     m_running = false;
+    m_debounceTimer.stop();
+    m_subscriptions.clear();
     if (m_server.isListening()) {
         m_server.close();
     }
@@ -194,16 +246,19 @@ void AberturaServer::onNewConnection() {
                     // Notification; no response
                     continue;
                 }
-                const QJsonObject resp = handleRequest(req);
+                const QJsonObject resp = handleRequest(req, socket);
                 socket->write(QJsonDocument(resp).toJson(QJsonDocument::Compact) + "\n");
                 socket->flush();
             }
         });
-        connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
+        connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
+            m_subscriptions.remove(socket);
+            socket->deleteLater();
+        });
     }
 }
 
-QJsonObject AberturaServer::handleRequest(const QJsonObject &req) {
+QJsonObject AberturaServer::handleRequest(const QJsonObject &req, QLocalSocket *socket) {
     const QJsonValue id = req.value(QStringLiteral("id"));
     const QString method = req.value(QStringLiteral("method")).toString();
     const QJsonObject params = req.value(QStringLiteral("params")).toObject();
@@ -233,7 +288,7 @@ QJsonObject AberturaServer::handleRequest(const QJsonObject &req) {
             {QStringLiteral("capabilities"),
              QJsonObject{
                  {QStringLiteral("tools"), QJsonObject{}},
-                 {QStringLiteral("resources"), QJsonObject{}},
+                 {QStringLiteral("resources"), QJsonObject{{QStringLiteral("subscribe"), true}}},
              }},
             {QStringLiteral("serverInfo"),
              QJsonObject{
@@ -251,7 +306,7 @@ QJsonObject AberturaServer::handleRequest(const QJsonObject &req) {
             {QStringLiteral("capabilities"),
              QJsonObject{
                  {QStringLiteral("tools"), QJsonObject{}},
-                 {QStringLiteral("resources"), QJsonObject{}},
+                 {QStringLiteral("resources"), QJsonObject{{QStringLiteral("subscribe"), true}}},
              }},
         });
     }
@@ -289,6 +344,25 @@ QJsonObject AberturaServer::handleRequest(const QJsonObject &req) {
             });
         }
         return ok(QJsonObject{{QStringLiteral("resources"), arr}});
+    }
+
+    if (method == QStringLiteral("resources/subscribe")) {
+        const QString uri = params.value(QStringLiteral("uri")).toString();
+        if (uri == QStringLiteral("abertura://context") && m_contextProvider) {
+            if (socket) {
+                m_subscriptions[socket].insert(uri);
+            }
+            return ok(QJsonObject{});
+        }
+        return fail(-32602, QStringLiteral("unknown subscribable resource: ") + uri);
+    }
+
+    if (method == QStringLiteral("resources/unsubscribe")) {
+        const QString uri = params.value(QStringLiteral("uri")).toString();
+        if (socket && m_subscriptions.contains(socket)) {
+            m_subscriptions[socket].remove(uri);
+        }
+        return ok(QJsonObject{});
     }
 
     if (method == QStringLiteral("resources/read")) {

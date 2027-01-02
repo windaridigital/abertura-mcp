@@ -49,6 +49,7 @@ A running desktop application advertises an instance by:
    - `tools/list`
    - `tools/call`
    - `resources/list` and `resources/read` (with `abertura://context` when declaring `org.abertura.trait.context.v1`)
+   - Optionally `resources/subscribe` and `resources/unsubscribe` to push live `notifications/resources/updated` events without polling
 6. Removing `.json`, `.sock`, and `.lock` on clean shutdown.
 
 ### Liveness & Crash Cleanup
@@ -90,7 +91,7 @@ Traits are versioned capability contracts defined in `spec/traits/*.json`. Decla
 - `org.abertura.trait.document.v1` — Text/document inspection & editing
 - `org.abertura.trait.media.v1` — Playback status & transport controls
 - `org.abertura.trait.terminal.v1` — Terminal tab/scrollback inspection & input
-- `org.abertura.trait.ui.v1` — In-process live UI tree inspection & interaction (`ui_snapshot`, `ui_trigger`, `ui_set_text`) with automatic password-field redaction
+- `org.abertura.trait.ui.v1` — In-process live UI tree inspection & interaction (`ui_snapshot` with automatic popup/dialog capture, `ui_trigger`, `ui_set_text`, `ui_send_keys`, `ui_scroll`) with automatic password-field redaction
 
 Apps and adapters MAY expose any number of additional custom tools alongside standard traits.
 

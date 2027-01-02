@@ -113,11 +113,10 @@ pub struct ResourceDefinition {
 pub fn text_tool_result(value: &Value, is_error: bool) -> Value {
     let text = match value {
         Value::String(s) => s.clone(),
-        other => serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string()),
+        other => serde_json::to_string(other).unwrap_or_else(|_| other.to_string()),
     };
     serde_json::json!({
         "content": [{ "type": "text", "text": text }],
-        "structuredContent": value,
         "isError": is_error,
     })
 }

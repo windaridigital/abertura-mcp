@@ -271,7 +271,7 @@ pub const STANDARD_TRAITS: &[TraitContract] = &[
     },
     TraitContract {
         id: "org.abertura.trait.ui.v1",
-        required_tools: &["ui_snapshot", "ui_trigger", "ui_set_text"],
+        required_tools: &["ui_snapshot", "ui_trigger", "ui_set_text", "ui_send_keys", "ui_scroll"],
         required_resources: &[],
     },
 ];

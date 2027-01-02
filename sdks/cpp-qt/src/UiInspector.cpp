@@ -8,6 +8,7 @@
 #include <QMetaProperty>
 #include <QSet>
 #include <QVariant>
+#include <algorithm>
 
 #ifdef ABERTURA_QT_HAS_GUI
 #include <QAccessible>
@@ -17,7 +18,9 @@
 #include <QAccessibleValueInterface>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QWindow>
 #endif
 
@@ -95,6 +98,17 @@ bool isInteractiveAccessibleRole(QAccessible::Role role) {
     }
 }
 
+bool isPopupOrOverlayWindow(const QWindow *w, const QWindow *primary) {
+    if (!w || w == primary) {
+        return false;
+    }
+    const Qt::WindowType type = w->type();
+    if (type == Qt::Popup || type == Qt::Dialog || type == Qt::Tool || type == Qt::Sheet) {
+        return true;
+    }
+    return primary && w->transientParent() == primary;
+}
+
 void sendClickEvents(QWindow *window, const QPointF &scenePos, const QString &action) {
     if (!window) {
         return;
@@ -129,6 +143,149 @@ void sendReturnKey(QWindow *window) {
     QCoreApplication::sendEvent(window, &press);
     QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
     QCoreApplication::sendEvent(window, &release);
+}
+
+struct ParsedKey {
+    bool valid = false;
+    int key = 0;
+    Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+    QString text;
+};
+
+ParsedKey parseKeyCombo(const QString &raw) {
+    ParsedKey out;
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) {
+        return out;
+    }
+
+    // Handle literal "+" key cleanly
+    if (trimmed == QStringLiteral("+")) {
+        out.valid = true;
+        out.key = Qt::Key_Plus;
+        out.text = QStringLiteral("+");
+        return out;
+    }
+
+    const QStringList parts = trimmed.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return out;
+    }
+
+    QString keyPart = parts.last().trimmed();
+    for (int i = 0; i + 1 < parts.size(); ++i) {
+        const QString mod = parts.at(i).trimmed().toLower();
+        if (mod == QStringLiteral("ctrl") || mod == QStringLiteral("control")) {
+            out.modifiers |= Qt::ControlModifier;
+        } else if (mod == QStringLiteral("shift")) {
+            out.modifiers |= Qt::ShiftModifier;
+        } else if (mod == QStringLiteral("alt")) {
+            out.modifiers |= Qt::AltModifier;
+        } else if (mod == QStringLiteral("meta") || mod == QStringLiteral("super")) {
+            out.modifiers |= Qt::MetaModifier;
+        } else {
+            return out;
+        }
+    }
+
+    const QString lower = keyPart.toLower();
+    if (lower == QStringLiteral("esc") || lower == QStringLiteral("escape")) {
+        out.key = Qt::Key_Escape;
+    } else if (lower == QStringLiteral("return") || lower == QStringLiteral("enter")) {
+        out.key = Qt::Key_Return;
+        out.text = QStringLiteral("\r");
+    } else if (lower == QStringLiteral("tab")) {
+        out.key = (out.modifiers & Qt::ShiftModifier) ? Qt::Key_Backtab : Qt::Key_Tab;
+        out.text = QStringLiteral("\t");
+    } else if (lower == QStringLiteral("backtab")) {
+        out.key = Qt::Key_Backtab;
+    } else if (lower == QStringLiteral("space")) {
+        out.key = Qt::Key_Space;
+        out.text = QStringLiteral(" ");
+    } else if (lower == QStringLiteral("backspace")) {
+        out.key = Qt::Key_Backspace;
+    } else if (lower == QStringLiteral("delete") || lower == QStringLiteral("del")) {
+        out.key = Qt::Key_Delete;
+    } else if (lower == QStringLiteral("up")) {
+        out.key = Qt::Key_Up;
+    } else if (lower == QStringLiteral("down")) {
+        out.key = Qt::Key_Down;
+    } else if (lower == QStringLiteral("left")) {
+        out.key = Qt::Key_Left;
+    } else if (lower == QStringLiteral("right")) {
+        out.key = Qt::Key_Right;
+    } else if (lower == QStringLiteral("home")) {
+        out.key = Qt::Key_Home;
+    } else if (lower == QStringLiteral("end")) {
+        out.key = Qt::Key_End;
+    } else if (lower == QStringLiteral("pageup") || lower == QStringLiteral("pgup")) {
+        out.key = Qt::Key_PageUp;
+    } else if (lower == QStringLiteral("pagedown") || lower == QStringLiteral("pgdown")) {
+        out.key = Qt::Key_PageDown;
+    } else if (lower.startsWith(QLatin1Char('f')) && lower.size() >= 2 && lower.size() <= 3) {
+        bool okNum = false;
+        const int fn = lower.mid(1).toInt(&okNum);
+        if (okNum && fn >= 1 && fn <= 24) {
+            out.key = Qt::Key_F1 + (fn - 1);
+        }
+    } else if (keyPart.size() == 1) {
+        const QChar ch = keyPart.at(0);
+        if (ch.isLetter()) {
+            out.key = Qt::Key_A + (ch.toUpper().unicode() - 'A');
+            if (!(out.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+                out.text = (out.modifiers & Qt::ShiftModifier) ? ch.toUpper() : ch;
+            }
+        } else {
+            const QKeySequence seq = QKeySequence::fromString(keyPart);
+            if (!seq.isEmpty()) {
+                out.key = seq[0].key();
+            } else {
+                out.key = ch.unicode();
+            }
+            if (!(out.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+                out.text = keyPart;
+            }
+        }
+    } else {
+        const QKeySequence seq = QKeySequence::fromString(trimmed);
+        if (!seq.isEmpty()) {
+            out.key = seq[0].key();
+            out.modifiers = seq[0].keyboardModifiers();
+        }
+    }
+
+    out.valid = (out.key != 0);
+    return out;
+}
+
+QList<QWindow *> collectVisibleWindows() {
+    QList<QWindow *> visible;
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        if (w && w->isVisible()) {
+            visible.append(w);
+        }
+    }
+    return visible;
+}
+
+QWindow *resolveTargetWindow(const QJsonObject &args) {
+    const QList<QWindow *> visible = collectVisibleWindows();
+    if (visible.isEmpty()) {
+        return nullptr;
+    }
+    if (args.contains(QStringLiteral("window_index"))) {
+        const int idx = args.value(QStringLiteral("window_index")).toInt(0);
+        if (idx >= 0 && idx < visible.size()) {
+            return visible.at(idx);
+        }
+        return nullptr;
+    }
+    for (QWindow *w : visible) {
+        if (w->isActive()) {
+            return w;
+        }
+    }
+    return visible.first();
 }
 
 #endif // ABERTURA_QT_HAS_GUI
@@ -192,6 +349,45 @@ QString collectChildText(const QQuickItem *item, int depth = 0) {
         }
     }
     return parts.join(QStringLiteral(" · "));
+}
+
+bool isFlickableItem(const QQuickItem *item) {
+    return item && isWritableProperty(item, "contentY") && isWritableProperty(item, "contentX") &&
+           hasProperty(item, "contentHeight") && hasProperty(item, "contentWidth");
+}
+
+QQuickItem *findNearestFlickable(QQuickItem *start) {
+    for (QQuickItem *cur = start; cur != nullptr; cur = cur->parentItem()) {
+        if (isFlickableItem(cur)) {
+            return cur;
+        }
+    }
+    return nullptr;
+}
+
+QQuickItem *findLargestVisibleFlickable(QQuickItem *root) {
+    QQuickItem *best = nullptr;
+    double bestArea = 0.0;
+    std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+        if (!item || !item->isVisible() || item->opacity() <= 0.01) {
+            return;
+        }
+        if (isFlickableItem(item)) {
+            const double ch = item->property("contentHeight").toDouble();
+            const double cw = item->property("contentWidth").toDouble();
+            const bool scrollable = (ch > item->height() + 1.0) || (cw > item->width() + 1.0);
+            const double area = item->width() * item->height();
+            if (scrollable && area > bestArea) {
+                best = item;
+                bestArea = area;
+            }
+        }
+        for (QQuickItem *child : item->childItems()) {
+            walk(child);
+        }
+    };
+    walk(root);
+    return best;
 }
 
 struct QuickNodeInfo {
@@ -311,7 +507,7 @@ QuickNodeInfo classifyQuickItem(QQuickItem *item, QSet<QQuickItem *> &claimedChi
         return info;
     }
 
-    // 3. Direct MouseArea child inside a custom QML clickable container (very common in custom QML)
+    // 3. Direct MouseArea child inside a custom QML clickable container
     if (!cls.contains(QStringLiteral("mousearea")) && item->width() >= 8 && item->height() >= 8) {
         QQuickItem *directMouseArea = nullptr;
         for (QQuickItem *child : item->childItems()) {
@@ -326,7 +522,6 @@ QuickNodeInfo classifyQuickItem(QQuickItem *item, QSet<QQuickItem *> &claimedChi
             }
         }
         if (directMouseArea) {
-            // Skip huge background catch-all MouseAreas (e.g., whole-window click dismissers)
             const QQuickWindow *win = item->window();
             const bool isGiantBackground =
                 win && item->width() >= win->width() * 0.85 &&
@@ -363,7 +558,7 @@ QuickNodeInfo classifyQuickItem(QQuickItem *item, QSet<QQuickItem *> &claimedChi
         }
     }
 
-    // 4. Accessible interactive item (e.g., TapHandler / custom QML item with Accessible.role set)
+    // 4. Accessible interactive item
     if (acc && isInteractiveAccessibleRole(acc->role()) && item->width() >= 4 &&
         item->height() >= 4) {
         info.include = true;
@@ -380,7 +575,7 @@ QuickNodeInfo classifyQuickItem(QQuickItem *item, QSet<QQuickItem *> &claimedChi
         return info;
     }
 
-    // 5. Standalone labeled MouseArea (when its parent wasn't claimed)
+    // 5. Standalone labeled MouseArea
     if (cls.contains(QStringLiteral("mousearea")) && !claimedChildren.contains(item) &&
         item->width() >= 8 && item->height() >= 8) {
         const QQuickWindow *win = item->window();
@@ -442,7 +637,7 @@ UiInspector::UiInspector(AberturaServer *server) : QObject(server) {
     server->registerTool(
         QStringLiteral("ui_snapshot"),
         QStringLiteral(
-            "Inspect the app's live UI controls (buttons, inputs, toggles, menus, labels) "
+            "Inspect the app's live UI controls (buttons, inputs, toggles, menus, popups, dialogs) "
             "as compact structured JSON with zero screenshots"),
         QJsonObject{
             {QStringLiteral("type"), QStringLiteral("object")},
@@ -453,7 +648,13 @@ UiInspector::UiInspector(AberturaServer *server) : QObject(server) {
                       {QStringLiteral("type"), QStringLiteral("integer")},
                       {QStringLiteral("description"),
                        QStringLiteral(
-                           "Visible window index (default: active/topmost window; -1 for all)")}}},
+                           "Visible window index (default: active window + open popups/dialogs; -1 for all)")}}},
+                 {QStringLiteral("include_popups"),
+                  QJsonObject{
+                      {QStringLiteral("type"), QStringLiteral("boolean")},
+                      {QStringLiteral("description"),
+                       QStringLiteral(
+                           "Automatically include open popup menus and transient dialogs alongside the active window (default true)")}}},
                  {QStringLiteral("interactive_only"),
                   QJsonObject{
                       {QStringLiteral("type"), QStringLiteral("boolean")},
@@ -532,6 +733,59 @@ UiInspector::UiInspector(AberturaServer *server) : QObject(server) {
         },
         mutating,
         [this](const QJsonObject &args) { return setText(args); });
+
+    server->registerTool(
+        QStringLiteral("ui_send_keys"),
+        QStringLiteral(
+            "Send a keyboard shortcut or key press directly to the app window (e.g. 'Escape', 'Tab', 'Space', 'Down', 'Ctrl+L', 'Ctrl+Shift+Z')"),
+        QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("object")},
+            {QStringLiteral("required"), QJsonArray{QStringLiteral("keys")}},
+            {QStringLiteral("properties"),
+             QJsonObject{
+                 {QStringLiteral("keys"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
+                              {QStringLiteral("description"),
+                               QStringLiteral("Key or shortcut combination (e.g. 'Escape', 'Down', 'Ctrl+L', '?')")}}},
+                 {QStringLiteral("repeat"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")},
+                              {QStringLiteral("description"),
+                               QStringLiteral("Number of times to send the key (default 1, max 20)")}}},
+                 {QStringLiteral("window_index"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")}}},
+             }},
+        },
+        mutating,
+        [this](const QJsonObject &args) { return sendKeys(args); });
+
+    server->registerTool(
+        QStringLiteral("ui_scroll"),
+        QStringLiteral(
+            "Scroll a scrollable list/grid/view (by control id or the active window's main scroll view) to reveal off-screen items"),
+        QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("object")},
+            {QStringLiteral("required"), QJsonArray{QStringLiteral("direction")}},
+            {QStringLiteral("properties"),
+             QJsonObject{
+                 {QStringLiteral("direction"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
+                              {QStringLiteral("enum"),
+                               QJsonArray{QStringLiteral("down"), QStringLiteral("up"),
+                                          QStringLiteral("left"), QStringLiteral("right")}}}},
+                 {QStringLiteral("amount"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")},
+                              {QStringLiteral("description"),
+                               QStringLiteral("Scroll distance in pixels (default 240)")}}},
+                 {QStringLiteral("id"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
+                              {QStringLiteral("description"),
+                               QStringLiteral("Optional control ID from ui_snapshot to scroll its enclosing scroll view")}}},
+                 {QStringLiteral("window_index"),
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")}}},
+             }},
+        },
+        mutating,
+        [this](const QJsonObject &args) { return scroll(args); });
 }
 
 QJsonObject UiInspector::snapshot(const QJsonObject &args) {
@@ -551,15 +805,11 @@ QJsonObject UiInspector::snapshot(const QJsonObject &args) {
     }
 
     const bool interactiveOnly = args.value(QStringLiteral("interactive_only")).toBool(true);
+    const bool includePopups = args.value(QStringLiteral("include_popups")).toBool(true);
     const QString query = args.value(QStringLiteral("query")).toString().trimmed().toLower();
     const int maxNodes = qBound(1, args.value(QStringLiteral("max_nodes")).toInt(120), 400);
 
-    QList<QWindow *> visibleWindows;
-    for (QWindow *w : QGuiApplication::topLevelWindows()) {
-        if (w && w->isVisible()) {
-            visibleWindows.append(w);
-        }
-    }
+    const QList<QWindow *> visibleWindows = collectVisibleWindows();
 
     QJsonArray windowsJson;
     int defaultWindowIdx = 0;
@@ -568,18 +818,25 @@ QJsonObject UiInspector::snapshot(const QJsonObject &args) {
         if (w->isActive()) {
             defaultWindowIdx = i;
         }
+        const bool isPopup = (w->type() == Qt::Popup || w->type() == Qt::Dialog ||
+                              w->type() == Qt::Tool || w->type() == Qt::Sheet);
         windowsJson.append(QJsonObject{
             {QStringLiteral("index"), i},
             {QStringLiteral("title"), w->title()},
             {QStringLiteral("active"), w->isActive()},
+            {QStringLiteral("popup"), isPopup},
             {QStringLiteral("width"), w->width()},
             {QStringLiteral("height"), w->height()},
         });
     }
 
-    const int requestedIdx = args.contains(QStringLiteral("window_index"))
+    const bool explicitIndex = args.contains(QStringLiteral("window_index"));
+    const int requestedIdx = explicitIndex
                                  ? args.value(QStringLiteral("window_index")).toInt(defaultWindowIdx)
                                  : defaultWindowIdx;
+    QWindow *primaryWin =
+        (requestedIdx >= 0 && requestedIdx < visibleWindows.size()) ? visibleWindows.at(requestedIdx)
+                                                                    : nullptr;
 
     m_nodes.clear();
     ++m_snapshotId;
@@ -598,10 +855,12 @@ QJsonObject UiInspector::snapshot(const QJsonObject &args) {
     };
 
     for (int wi = 0; wi < visibleWindows.size(); ++wi) {
-        if (requestedIdx >= 0 && wi != requestedIdx) {
+        QWindow *win = visibleWindows.at(wi);
+        const bool selected = (requestedIdx < 0) || (wi == requestedIdx) ||
+                              (includePopups && isPopupOrOverlayWindow(win, primaryWin));
+        if (!selected) {
             continue;
         }
-        QWindow *win = visibleWindows.at(wi);
 
 #ifdef ABERTURA_QT_HAS_QUICK
         if (auto *qwin = qobject_cast<QQuickWindow *>(win)) {
@@ -676,7 +935,6 @@ QJsonObject UiInspector::snapshot(const QJsonObject &args) {
         }
 #endif // ABERTURA_QT_HAS_QUICK
 
-        // Fallback for Qt Widgets / non-Quick QWindow using QAccessible
         QAccessibleInterface *rootAcc = QAccessible::queryAccessibleInterface(win);
         if (!rootAcc) {
             continue;
@@ -691,10 +949,10 @@ QJsonObject UiInspector::snapshot(const QJsonObject &args) {
                     return;
                 }
                 const QAccessible::Role r = iface->role();
-                const bool interactive = isInteractiveAccessibleRole(r) || st.editable || st.checkable;
+                const bool interactive =
+                    isInteractiveAccessibleRole(r) || st.editable || st.checkable;
                 const bool isLabel = (r == QAccessible::StaticText);
-                if ((interactive || (!interactiveOnly && isLabel)) &&
-                    iface->rect().isValid()) {
+                if ((interactive || (!interactiveOnly && isLabel)) && iface->rect().isValid()) {
                     const QString roleStr =
                         st.passwordEdit ? QStringLiteral("password") : accessibleRoleName(r);
                     const QString label = iface->text(QAccessible::Name).trimmed().left(140);
@@ -878,7 +1136,6 @@ QJsonObject UiInspector::trigger(const QJsonObject &args) {
             }
         }
 
-        // Fall back to direct in-process scene mouse event at the item's live center
         QQuickWindow *qwin = item->window();
         if (!qwin) {
             return QJsonObject{{QStringLiteral("ok"), false},
@@ -895,7 +1152,6 @@ QJsonObject UiInspector::trigger(const QJsonObject &args) {
     }
 #endif // ABERTURA_QT_HAS_QUICK
 
-    // Qt Widgets / QAccessible path
     QAccessibleInterface *acc =
         ref.accessibleId ? QAccessible::accessibleInterface(ref.accessibleId) : nullptr;
     if (!acc && ref.target) {
@@ -921,8 +1177,7 @@ QJsonObject UiInspector::trigger(const QJsonObject &args) {
 
     if (action == QStringLiteral("click") || action == QStringLiteral("toggle")) {
         if (ref.target) {
-            const char *method =
-                (action == QStringLiteral("toggle")) ? "toggle()" : "click()";
+            const char *method = (action == QStringLiteral("toggle")) ? "toggle()" : "click()";
             if (ref.target->metaObject()->indexOfMethod(method) >= 0) {
                 QMetaObject::invokeMethod(
                     ref.target.data(),
@@ -1023,7 +1278,6 @@ QJsonObject UiInspector::setText(const QJsonObject &args) {
     }
 #endif // ABERTURA_QT_HAS_QUICK
 
-    // Qt Widgets / QAccessible path
     QObject *obj = ref.target.data();
     if (obj) {
         if (obj->metaObject()->indexOfMethod("setFocus()") >= 0) {
@@ -1086,6 +1340,168 @@ QJsonObject UiInspector::setText(const QJsonObject &args) {
     return QJsonObject{
         {QStringLiteral("ok"), false},
         {QStringLiteral("error"), QStringLiteral("control '%1' is not text-editable").arg(id)},
+    };
+#endif // ABERTURA_QT_HAS_GUI
+}
+
+QJsonObject UiInspector::sendKeys(const QJsonObject &args) {
+#ifndef ABERTURA_QT_HAS_GUI
+    Q_UNUSED(args);
+    return QJsonObject{{QStringLiteral("ok"), false},
+                       {QStringLiteral("error"), QStringLiteral("UI inspector unavailable")}};
+#else
+    QWindow *win = resolveTargetWindow(args);
+    if (!win) {
+        return QJsonObject{{QStringLiteral("ok"), false},
+                           {QStringLiteral("error"), QStringLiteral("no visible window")}};
+    }
+    const QString keys = args.value(QStringLiteral("keys")).toString();
+    const ParsedKey parsed = parseKeyCombo(keys);
+    if (!parsed.valid) {
+        return QJsonObject{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("unrecognized key combination: '%1'").arg(keys)},
+        };
+    }
+    const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 20);
+    for (int i = 0; i < repeat; ++i) {
+        QKeyEvent press(QEvent::KeyPress, parsed.key, parsed.modifiers, parsed.text);
+        QCoreApplication::sendEvent(win, &press);
+        QKeyEvent release(QEvent::KeyRelease, parsed.key, parsed.modifiers, parsed.text);
+        QCoreApplication::sendEvent(win, &release);
+    }
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("keys"), keys},
+        {QStringLiteral("repeat"), repeat},
+    };
+#endif // ABERTURA_QT_HAS_GUI
+}
+
+QJsonObject UiInspector::scroll(const QJsonObject &args) {
+#ifndef ABERTURA_QT_HAS_GUI
+    Q_UNUSED(args);
+    return QJsonObject{{QStringLiteral("ok"), false},
+                       {QStringLiteral("error"), QStringLiteral("UI inspector unavailable")}};
+#else
+    const QString dir = args.value(QStringLiteral("direction")).toString().toLower();
+    if (dir != QStringLiteral("down") && dir != QStringLiteral("up") &&
+        dir != QStringLiteral("left") && dir != QStringLiteral("right")) {
+        return QJsonObject{{QStringLiteral("ok"), false},
+                           {QStringLiteral("error"),
+                            QStringLiteral("direction must be up, down, left, or right")}};
+    }
+    const int amount = qBound(10, args.value(QStringLiteral("amount")).toInt(240), 4000);
+    const QString id = args.value(QStringLiteral("id")).toString();
+
+    QWindow *win = nullptr;
+    QPointF pos(0, 0);
+
+#ifdef ABERTURA_QT_HAS_QUICK
+    QQuickItem *flick = nullptr;
+    if (!id.isEmpty()) {
+        auto it = m_nodes.find(id);
+        if (it == m_nodes.end()) {
+            return QJsonObject{
+                {QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("unknown control id '%1'; call ui_snapshot first").arg(id)},
+            };
+        }
+        win = it.value().window.data();
+        pos = it.value().sceneRect.center();
+        if (auto *qitem = qobject_cast<QQuickItem *>(it.value().target.data())) {
+            flick = findNearestFlickable(qitem);
+        }
+    } else {
+        win = resolveTargetWindow(args);
+        if (win) {
+            pos = QPointF(win->width() / 2.0, win->height() / 2.0);
+            if (auto *qwin = qobject_cast<QQuickWindow *>(win); qwin && qwin->contentItem()) {
+                flick = findLargestVisibleFlickable(qwin->contentItem());
+            }
+        }
+    }
+
+    if (flick) {
+        const double originY = flick->property("originY").toDouble();
+        const double originX = flick->property("originX").toDouble();
+        const double curY = flick->property("contentY").toDouble();
+        const double curX = flick->property("contentX").toDouble();
+        const double maxY =
+            std::max(originY, originY + flick->property("contentHeight").toDouble() - flick->height());
+        const double maxX =
+            std::max(originX, originX + flick->property("contentWidth").toDouble() - flick->width());
+
+        double nextY = curY;
+        double nextX = curX;
+        if (dir == QStringLiteral("down")) {
+            nextY = std::clamp(curY + amount, originY, maxY);
+            flick->setProperty("contentY", nextY);
+        } else if (dir == QStringLiteral("up")) {
+            nextY = std::clamp(curY - amount, originY, maxY);
+            flick->setProperty("contentY", nextY);
+        } else if (dir == QStringLiteral("right")) {
+            nextX = std::clamp(curX + amount, originX, maxX);
+            flick->setProperty("contentX", nextX);
+        } else if (dir == QStringLiteral("left")) {
+            nextX = std::clamp(curX - amount, originX, maxX);
+            flick->setProperty("contentX", nextX);
+        }
+        return QJsonObject{
+            {QStringLiteral("ok"), true},
+            {QStringLiteral("method"), QStringLiteral("flickable")},
+            {QStringLiteral("direction"), dir},
+            {QStringLiteral("content_x"), nextX},
+            {QStringLiteral("content_y"), nextY},
+            {QStringLiteral("max_x"), maxX},
+            {QStringLiteral("max_y"), maxY},
+        };
+    }
+#else
+    if (!id.isEmpty()) {
+        auto it = m_nodes.find(id);
+        if (it != m_nodes.end()) {
+            win = it.value().window.data();
+            pos = it.value().sceneRect.center();
+        }
+    } else {
+        win = resolveTargetWindow(args);
+        if (win) {
+            pos = QPointF(win->width() / 2.0, win->height() / 2.0);
+        }
+    }
+#endif // ABERTURA_QT_HAS_QUICK
+
+    if (!win) {
+        return QJsonObject{{QStringLiteral("ok"), false},
+                           {QStringLiteral("error"), QStringLiteral("no visible window to scroll")}};
+    }
+
+    QPoint angleDelta;
+    QPoint pixelDelta;
+    if (dir == QStringLiteral("down")) {
+        angleDelta = QPoint(0, -120);
+        pixelDelta = QPoint(0, -amount);
+    } else if (dir == QStringLiteral("up")) {
+        angleDelta = QPoint(0, 120);
+        pixelDelta = QPoint(0, amount);
+    } else if (dir == QStringLiteral("right")) {
+        angleDelta = QPoint(-120, 0);
+        pixelDelta = QPoint(-amount, 0);
+    } else {
+        angleDelta = QPoint(120, 0);
+        pixelDelta = QPoint(amount, 0);
+    }
+    const QPointF globalPos = win->mapToGlobal(pos.toPoint());
+    QWheelEvent wheel(pos, globalPos, pixelDelta, angleDelta, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(win, &wheel);
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("method"), QStringLiteral("wheel_event")},
+        {QStringLiteral("direction"), dir},
+        {QStringLiteral("amount"), amount},
     };
 #endif // ABERTURA_QT_HAS_GUI
 }

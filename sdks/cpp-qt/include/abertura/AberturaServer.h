@@ -1,13 +1,18 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVector>
 #include <functional>
+
+class QLocalSocket;
 
 namespace abertura {
 
@@ -48,9 +53,9 @@ public:
 
     /**
      * Enables built-in live Qt UI tree inspection (`org.abertura.trait.ui.v1`),
-     * registering `ui_snapshot`, `ui_trigger`, and `ui_set_text` so agents can
-     * inspect and operate visible buttons, inputs, menus, and dialogs without
-     * screenshots.
+     * registering `ui_snapshot`, `ui_trigger`, `ui_set_text`, `ui_send_keys`,
+     * and `ui_scroll` so agents can inspect and operate visible controls,
+     * popups, keyboards, and scroll views without screenshots.
      */
     void enableUiInspector();
 
@@ -60,6 +65,23 @@ public:
         QJsonObject inputSchema,
         ToolAnnotations annotations,
         std::function<QJsonObject(const QJsonObject &)> callback);
+
+    /**
+     * Pushes an MCP `notifications/resources/updated` event to all clients
+     * subscribed to `uri` (e.g. `abertura://context`).
+     */
+    void notifyResourceUpdated(const QString &uri, const QJsonObject &meta = {});
+
+    /**
+     * Immediately notifies subscribed clients that `abertura://context` changed.
+     */
+    void notifyContextChanged(const QString &reason = {});
+
+    /**
+     * Coalesced (30ms debounce) variant of notifyContextChanged() suitable for
+     * high-frequency UI signals like folder loads or selection changes.
+     */
+    void scheduleContextChanged(const QString &reason = {});
 
     bool start();
     void stop();
@@ -73,7 +95,7 @@ private slots:
     void onNewConnection();
 
 private:
-    QJsonObject handleRequest(const QJsonObject &req);
+    QJsonObject handleRequest(const QJsonObject &req, QLocalSocket *socket);
     static QString resolveInstancesDir();
 
     QString m_appId;
@@ -85,6 +107,9 @@ private:
 
     QLocalServer m_server;
     UiInspector *m_uiInspector = nullptr;
+    QHash<QLocalSocket *, QSet<QString>> m_subscriptions;
+    QTimer m_debounceTimer;
+    QString m_pendingReason;
     bool m_running = false;
     int m_lockFd = -1;
     QString m_socketPath;
