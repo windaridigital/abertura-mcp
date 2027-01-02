@@ -514,6 +514,18 @@ impl BrokerEngine {
         arguments: Map<String, Value>,
         instance_id: Option<&str>,
     ) -> Result<Value> {
+        self.call_tool_confirmed(app_id, tool_name, arguments, instance_id, false)
+            .await
+    }
+
+    pub async fn call_tool_confirmed(
+        &self,
+        app_id: &str,
+        tool_name: &str,
+        arguments: Map<String, Value>,
+        instance_id: Option<&str>,
+        confirmed: bool,
+    ) -> Result<Value> {
         if self.config.policy.is_app_denied(app_id) {
             bail!("access to app '{}' is denied by Abertura security policy", app_id);
         }
@@ -534,14 +546,14 @@ impl BrokerEngine {
                     tool_name
                 );
             }
-            PolicyDecision::Confirm => {
+            PolicyDecision::Confirm if !confirmed => {
                 bail!(
                     "tool '{}.{}' requires explicit user confirmation per ~/.config/abertura/policy.toml",
                     app_id,
                     tool_name
                 );
             }
-            PolicyDecision::Allow => {}
+            PolicyDecision::Confirm | PolicyDecision::Allow => {}
         }
 
         if let Some(inst) = self.find_instance(app_id, instance_id) {

@@ -86,7 +86,8 @@ fn core_tools() -> Vec<ToolDefinition> {
                     "app_id": { "type": "string", "description": "Target app or adapter ID" },
                     "tool": { "type": "string", "description": "Tool name from desktop_list_tools" },
                     "arguments": { "type": "object", "description": "Tool arguments object" },
-                    "instance_id": { "type": "string", "description": "Optional specific live instance_id (<app_id>.<pid>)" }
+                    "instance_id": { "type": "string", "description": "Optional specific live instance_id (<app_id>.<pid>)" },
+                    "confirmed": { "type": "boolean", "description": "Set true only after explicit user confirmation for tools whose policy is 'confirm'" }
                 }
             }),
             annotations: Some(ToolAnnotations {
@@ -283,12 +284,18 @@ async fn handle_request(engine: &BrokerEngine, req: JsonRpcRequest) -> HandleOut
                         .unwrap_or("");
                     let tool = args.get("tool").and_then(|v| v.as_str()).unwrap_or("");
                     let instance_id = args.get("instance_id").and_then(|v| v.as_str());
+                    let confirmed = args
+                        .get("confirmed")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
                     let tool_args = args
                         .get("arguments")
                         .and_then(|v| v.as_object())
                         .cloned()
                         .unwrap_or_else(Map::new);
-                    engine.call_tool(app_id, tool, tool_args, instance_id).await
+                    engine
+                        .call_tool_confirmed(app_id, tool, tool_args, instance_id, confirmed)
+                        .await
                 }
                 "desktop_mount_app" => {
                     let app_id = args

@@ -12,7 +12,7 @@ Abertura solves this with **one lightweight broker daemon** (`aberturad`) and **
 
 | Tier | How It Works | Coverage |
 | :--- | :--- | :--- |
-| **Tier 1 — Native Apps** | Apps embed a tiny zero-bloat SDK (e.g., `libabertura-qt`) and expose live MCP over a private Unix socket in `$XDG_RUNTIME_DIR/abertura/instances/`. | Native C++/Qt6, GTK, Rust, Python apps (`folio`, `omawrite`, etc.) |
+| **Tier 1 — Native Apps** | Apps embed a tiny zero-bloat SDK (e.g., `libabertura-qt`) and expose live MCP over a private Unix socket in `$XDG_RUNTIME_DIR/abertura/instances/`. Optional one-line `enableUiInspector()` adds `org.abertura.trait.ui.v1` (`ui_snapshot`, `ui_trigger`, `ui_set_text`) for live screenshot-free interaction with any Qt Quick or Qt Widgets control. | Native C++/Qt6, GTK, Rust, Python apps (`folio`, `omawrite`, etc.) |
 | **Tier 2 — Community Adapters** | Self-contained folders in `adapters/` wrap existing Linux IPCs (Hyprland IPC, MPRIS2 D-Bus, Kitty/Neovim sockets, `.desktop` files) using either a **zero-code declarative JSON manifest** or an executable in **any language**. | Mainstream Linux apps on day one, without upstream changes |
 | **Tier 3 — AT-SPI2 Fallback** | Queries the OS accessibility tree over D-Bus for any remaining GTK/Qt/Electron app. | Everything else—still **zero screenshots** |
 

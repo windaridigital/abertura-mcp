@@ -23,6 +23,7 @@ int main(int argc, char **argv) {
     abertura::AberturaServer mcp(QStringLiteral("qt-notepad"), QStringLiteral("Qt Notepad"));
     mcp.setDesktopFile(QStringLiteral("qt-notepad.desktop"));
     mcp.addTrait(QStringLiteral("org.abertura.trait.document.v1"));
+    mcp.enableUiInspector();
 
     mcp.setContextProvider([editor]() {
         const QString text = editor->toPlainText();

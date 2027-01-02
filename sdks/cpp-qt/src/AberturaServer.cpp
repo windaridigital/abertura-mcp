@@ -1,4 +1,5 @@
 #include "abertura/AberturaServer.h"
+#include "UiInspector.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -44,6 +45,12 @@ void AberturaServer::addTrait(const QString &traitId) {
 void AberturaServer::setContextProvider(std::function<QJsonObject()> provider) {
     m_contextProvider = std::move(provider);
     addTrait(QStringLiteral("org.abertura.trait.context.v1"));
+}
+
+void AberturaServer::enableUiInspector() {
+    if (!m_uiInspector) {
+        m_uiInspector = new UiInspector(this);
+    }
 }
 
 void AberturaServer::registerTool(

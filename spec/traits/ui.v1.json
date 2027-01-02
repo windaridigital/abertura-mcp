@@ -1,0 +1,6 @@
+{
+  "trait": "org.abertura.trait.ui.v1",
+  "description": "In-process live UI tree inspection and interaction (zero-screenshot DOM-like snapshot, trigger, and text input).",
+  "required_resources": [],
+  "required_tools": ["ui_snapshot", "ui_trigger", "ui_set_text"]
+}

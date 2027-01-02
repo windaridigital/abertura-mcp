@@ -269,6 +269,11 @@ pub const STANDARD_TRAITS: &[TraitContract] = &[
         required_tools: &["list_tabs"],
         required_resources: &[],
     },
+    TraitContract {
+        id: "org.abertura.trait.ui.v1",
+        required_tools: &["ui_snapshot", "ui_trigger", "ui_set_text"],
+        required_resources: &[],
+    },
 ];
 
 pub fn trait_contract(id: &str) -> Option<&'static TraitContract> {

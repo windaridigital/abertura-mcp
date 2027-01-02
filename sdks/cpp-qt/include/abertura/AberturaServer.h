@@ -11,6 +11,8 @@
 
 namespace abertura {
 
+class UiInspector;
+
 struct ToolAnnotations {
     bool readOnly = false;
     bool destructive = false;
@@ -44,6 +46,14 @@ public:
     void addTrait(const QString &traitId);
     void setContextProvider(std::function<QJsonObject()> provider);
 
+    /**
+     * Enables built-in live Qt UI tree inspection (`org.abertura.trait.ui.v1`),
+     * registering `ui_snapshot`, `ui_trigger`, and `ui_set_text` so agents can
+     * inspect and operate visible buttons, inputs, menus, and dialogs without
+     * screenshots.
+     */
+    void enableUiInspector();
+
     void registerTool(
         QString name,
         QString description,
@@ -74,6 +84,7 @@ private:
     QVector<ToolHandler> m_tools;
 
     QLocalServer m_server;
+    UiInspector *m_uiInspector = nullptr;
     bool m_running = false;
     int m_lockFd = -1;
     QString m_socketPath;
